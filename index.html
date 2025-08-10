@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Simple Webstore</title>
+  <meta name="description" content="Single-file static webstore. Copy-paste into GitHub as index.html and enable Pages." />
+  <style>
+    /* Simple modern CSS (no frameworks required) */
+    :root{
+      --bg:#0f1724; --card:#0b1220; --muted:#94a3b8; --accent:#7c3aed; --glass: rgba(255,255,255,0.03);
+      --radius:12px; --max-width:1100px;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;color:#e6eef8;background:linear-gradient(180deg,#071025 0%, #071422 100%);-webkit-font-smoothing:antialiased}
+    .wrap{max-width:var(--max-width);margin:36px auto;padding:24px}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+    h1{font-size:20px;margin:0}
+    .controls{display:flex;gap:12px;align-items:center}
+    .search{background:var(--glass);border:1px solid rgba(255,255,255,0.04);padding:8px 12px;border-radius:10px;color:var(--muted)}
+    .btn{background:var(--accent);color:white;padding:10px 14px;border-radius:10px;border:0;cursor:pointer;font-weight:600}
+    .btn.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted)}
+
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:18px}
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border-radius:var(--radius);padding:14px;border:1px solid rgba(255,255,255,0.03);display:flex;flex-direction:column;gap:10px}
+    .thumbnail{height:140px;border-radius:10px;background:linear-gradient(135deg,#0b1220,#10202f);display:flex;align-items:center;justify-content:center;color:var(--muted);font-weight:600}
+    .meta{display:flex;justify-content:space-between;align-items:center}
+    .price{font-weight:700}
+    .desc{color:var(--muted);font-size:13px}
+
+    /* Cart drawer */
+    .cart-toggle{position:relative}
+    .cart-count{position:absolute;top:-6px;right:-10px;background:#ff4d6d;color:white;border-radius:999px;padding:4px 7px;font-size:12px}
+    .drawer{position:fixed;right:18px;top:18px;width:360px;max-width:90vw;background:linear-gradient(180deg,#071426,#081226);border-radius:12px;padding:14px;border:1px solid rgba(255,255,255,0.04);box-shadow:0 8px 30px rgba(2,6,23,0.6);display:flex;flex-direction:column;gap:12px}
+    .drawer h3{margin:0}
+    .cart-item{display:flex;gap:10px;align-items:center;padding:8px;border-radius:10px;background:rgba(255,255,255,0.01)}
+    .cart-item .thumb{width:52px;height:52px;border-radius:8px;background:linear-gradient(135deg,#0b1220,#10202f);display:flex;align-items:center;justify-content:center;color:var(--muted);font-weight:600}
+    .cart-footer{display:flex;justify-content:space-between;align-items:center}
+
+    /* Responsive */
+    @media (max-width:640px){header{flex-direction:column;align-items:flex-start;gap:10px}}
+
+    /* small utilities */
+    .muted{color:var(--muted)}
+    .pill{background:rgba(255,255,255,0.03);padding:6px 8px;border-radius:999px;font-size:13px}
+    .empty{padding:24px;text-align:center;color:var(--muted)}
+
+    /* Checkout success toast */
+    .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:28px;background:#072b1f;padding:12px 18px;border-radius:999px;color:#aff6d0;border:1px solid rgba(255,255,255,0.03)}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Minimal Webstore</h1>
+        <div class="muted">Static single-file store — copy to GitHub as <code>index.html</code></div>
+      </div>
+      <div class="controls">
+        <input id="search" class="search" placeholder="Search products..." />
+        <select id="sort" class="pill" title="Sort">
+          <option value="featured">Featured</option>
+          <option value="price-asc">Price: Low → High</option>
+          <option value="price-desc">Price: High → Low</option>
+        </select>
+        <button id="checkoutBtn" class="btn">Checkout</button>
+        <div class="cart-toggle">
+          <button id="openCart" class="btn ghost">Cart</button>
+          <div id="cartCount" class="cart-count" style="display:none">0</div>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section id="products" class="grid"></section>
+    </main>
+  </div>
+
+  <!-- Cart drawer (hidden initially) -->
+  <div id="cartDrawer" class="drawer" style="display:none;right:18px;top:18px;">
+    <h3>Your Cart</h3>
+    <div id="cartList"></div>
+    <div id="cartEmpty" class="empty">Your cart is empty.</div>
+    <div class="cart-footer" style="margin-top:6px">
+      <div class="muted">Total: <strong id="cartTotal">$0.00</strong></div>
+      <div style="display:flex;gap:8px">
+        <button id="clearCart" class="btn ghost">Clear</button>
+        <button id="confirmCheckout" class="btn">Place Order</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" style="display:none">Order placed — thank you! (ID: <span id="orderId"></span>)</div>
+
+  <script>
+    // --- PRODUCTS: edit or replace these to customize your store ---
+    const PRODUCTS = [
+      {id:'p1',title:'Aurora Hoodie',price:49.99,description:'Cozy midweight hoodie, unisex.',tag:'clothing'},
+      {id:'p2',title:'Stellar Mug',price:14.5,description:'12oz ceramic mug with midnight glaze.',tag:'home'},
+      {id:'p3',title:'Nebula Poster',price:22.0,description:'18×24 high-quality print.',tag:'art'},
+      {id:'p4',title:'Orbit Cap',price:19.95,description:'Embroidered front panel cap.',tag:'clothing'},
+      {id:'p5',title:'Comet Socks (2-pack)',price:9.99,description:'Soft, breathable crew socks.',tag:'clothing'},
+      {id:'p6',title:'Minimal Tote',price:17.0,description:'Canvas tote—carry everything.',tag:'accessories'}
+    ];
+
+    // --- Simple store state (cart persisted to localStorage) ---
+    let cart = JSON.parse(localStorage.getItem('simple_cart')||'{}');
+
+    // --- Helpers ---
+    const fmt = v => '$' + v.toFixed(2);
+    const saveCart = ()=> localStorage.setItem('simple_cart', JSON.stringify(cart));
+    const cartCount = ()=> Object.values(cart).reduce((s,i)=>s+i.qty,0);
+    const cartTotal = ()=> Object.values(cart).reduce((s,i)=>s+i.qty*i.price,0);
+
+    // --- Rendering products ---
+    const productsEl = document.getElementById('products');
+    const searchEl = document.getElementById('search');
+    const sortEl = document.getElementById('sort');
+
+    function renderProducts(){
+      const q = searchEl.value.trim().toLowerCase();
+      const sort = sortEl.value;
+      let out = PRODUCTS.slice();
+      if(q) out = out.filter(p => (p.title + ' ' + p.description + ' ' + (p.tag||'')).toLowerCase().includes(q));
+      if(sort==='price-asc') out.sort((a,b)=>a.price-b.price);
+      if(sort==='price-desc') out.sort((a,b)=>b.price-a.price);
+      productsEl.innerHTML = out.map(p => `
+        <article class="card" data-id="${p.id}">
+          <div class="thumbnail">${p.title.split(' ')[0]}</div>
+          <div>
+            <div class="meta"><div><strong>${p.title}</strong><div class="desc">${p.tag}</div></div><div class="price">${fmt(p.price)}</div></div>
+            <div class="desc">${p.description}</div>
+          </div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;align-items:center;margin-top:auto">
+            <button class="btn ghost" data-action="view" data-id="${p.id}">View</button>
+            <button class="btn" data-action="add" data-id="${p.id}">Add</button>
+          </div>
+        </article>
+      `).join('');
+    }
+
+    // --- Cart UI ---
+    const openCartBtn = document.getElementById('openCart');
+    const cartDrawer = document.getElementById('cartDrawer');
+    const cartList = document.getElementById('cartList');
+    const cartEmpty = document.getElementById('cartEmpty');
+    const cartCountEl = document.getElementById('cartCount');
+    const cartTotalEl = document.getElementById('cartTotal');
+
+    function renderCart(){
+      const items = Object.values(cart);
+      if(items.length===0){
+        cartList.innerHTML = '';
+        cartEmpty.style.display = 'block';
+        cartTotalEl.textContent = fmt(0);
+        cartCountEl.style.display = 'none';
+        return;
+      }
+      cartEmpty.style.display = 'none';
+      cartList.innerHTML = items.map(it => `
+        <div class="cart-item">
+          <div class="thumb">${it.title.split(' ')[0]}</div>
+          <div style="flex:1">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <div><strong>${it.title}</strong><div class="muted">${fmt(it.price)}</div></div>
+              <div style="display:flex;gap:6px;align-items:center">
+                <button data-decr="${it.id}" class="btn ghost">-</button>
+                <div class="pill">${it.qty}</div>
+                <button data-incr="${it.id}" class="btn ghost">+</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `).join('');
+      cartTotalEl.textContent = fmt(cartTotal());
+      cartCountEl.style.display = 'block';
+      cartCountEl.textContent = cartCount();
+    }
+
+    // --- Cart operations ---
+    function addToCart(id, qty=1){
+      const p = PRODUCTS.find(x=>x.id===id);
+      if(!p) return;
+      if(!cart[id]) cart[id] = {...p, qty:0};
+      cart[id].qty += qty;
+      saveCart(); renderCart(); updateCartUI();
+    }
+    function removeFromCart(id){ delete cart[id]; saveCart(); renderCart(); updateCartUI(); }
+    function changeQty(id, delta){ if(!cart[id]) return; cart[id].qty += delta; if(cart[id].qty<=0) delete cart[id]; saveCart(); renderCart(); updateCartUI(); }
+    function clearCart(){ cart = {}; saveCart(); renderCart(); updateCartUI(); }
+
+    function updateCartUI(){
+      const count = cartCount();
+      cartCountEl.style.display = count>0? 'block':'none';
+      cartCountEl.textContent = count;
+    }
+
+    // --- Event delegation for products and cart ---
+    productsEl.addEventListener('click', e=>{
+      const btn = e.target.closest('button'); if(!btn) return;
+      const id = btn.dataset.id;
+      const action = btn.dataset.action;
+      if(action==='add') addToCart(id);
+      if(action==='view') alert('Product: ' + PRODUCTS.find(p=>p.id===id).title + '\n\n' + PRODUCTS.find(p=>p.id===id).description + '\n\nPrice: '+fmt(PRODUCTS.find(p=>p.id===id).price));
+    });
+
+    cartList.addEventListener('click', e=>{
+      const inc = e.target.closest('[data-incr]'); if(inc){ changeQty(inc.dataset.incr, 1); return; }
+      const decr = e.target.closest('[data-decr]'); if(decr){ changeQty(decr.dataset.decr, -1); return; }
+    });
+
+    document.getElementById('clearCart').addEventListener('click', ()=>{ if(confirm('Clear cart?')) clearCart(); });
+
+    openCartBtn.addEventListener('click', ()=>{
+      cartDrawer.style.display = cartDrawer.style.display==='none'?'flex':'none';
+    });
+
+    // Search / sort
+    searchEl.addEventListener('input', ()=> renderProducts());
+    sortEl.addEventListener('change', ()=> renderProducts());
+
+    // Checkout simulation
+    document.getElementById('confirmCheckout').addEventListener('click', ()=>{
+      if(Object.keys(cart).length===0){ alert('Your cart is empty'); return; }
+      // Fake order processing
+      const orderId = 'ORD-' + Math.random().toString(36).slice(2,9).toUpperCase();
+      // Clear cart
+      clearCart();
+      cartDrawer.style.display = 'none';
+      document.getElementById('orderId').textContent = orderId;
+      const t = document.getElementById('toast');
+      t.style.display = 'block';
+      setTimeout(()=> t.style.display = 'none', 5000);
+    });
+
+    // Quick checkout button (top-right)
+    document.getElementById('checkoutBtn').addEventListener('click', ()=>{
+      if(Object.keys(cart).length===0){ alert('Cart empty — add something first.'); return; }
+      cartDrawer.style.display = 'flex';
+      window.scrollTo({top:0,behavior:'smooth'});
+    });
+
+    // init
+    renderProducts(); renderCart(); updateCartUI();
+
+    // Expose some window functions for console convenience (optional)
+    window.simpleStore = {addToCart, removeFromCart, changeQty, clearCart, PRODUCTS};
+  </script>
+
+  <!--
+    USAGE:
+    1) Create a new GitHub repository (or use an existing one).
+    2) Add this file as `index.html` at the repo root.
+    3) Enable GitHub Pages in repo settings (use main branch / root). The site will be served at https://<your-username>.github.io/<repo> .
+    4) To customize products, edit the PRODUCTS array in the script.
+    5) If you want payments, integrate Stripe or another provider on a server — this demo only simulates checkout.
+  -->
+</body>
+</html>
